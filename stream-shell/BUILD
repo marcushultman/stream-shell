@@ -26,6 +26,7 @@ cc_library(
     "to_stream.h",
     "to_string.h",
     "tokenize.h",
+    "trim.h",
     "value_op.h",
     "variant_ext.h",
   ],
@@ -38,7 +39,6 @@ cc_library(
     "tokenize.cpp",
   ],
   deps = [
-    "//util",
     "@protobuf//:json_util",
     "@protobuf//:any_cc_proto",
     "@protobuf//:struct_cc_proto",

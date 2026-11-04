@@ -1,7 +1,7 @@
 #include "tokenize.h"
 
 #include <variant>
-#include "util/trim.h"
+#include "stream-shell/trim.h"
 
 namespace {
 

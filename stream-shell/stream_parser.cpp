@@ -22,9 +22,9 @@
 #include "operand.h"
 #include "operand_op.h"
 #include "scope.h"
+#include "stream-shell/trim.h"
 #include "to_stream.h"
 #include "to_string.h"
-#include "util/trim.h"
 
 namespace {
 
