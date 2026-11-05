@@ -541,16 +541,6 @@ auto StreamParserImpl::parse(Tokens tokens, bool is_interactive) -> Stream {
       rhs.scope = lhs.scope;
       rhs.record_literal = lhs.record_literal;
 
-    } else if (cmds.top().closure) {
-      return errorStream(Error::kMissingOperator);
-
-    } else if (token == "(") {
-      ops.push(token);
-      auto &lhs = cmds.top();
-      auto &rhs = cmds.emplace();
-
-      rhs.scope = lhs.scope;
-
     } else if (token == ")") {
       if (auto res = performOp([](const auto &op) { return op != "("; }); !res.has_value()) {
         return errorStream(res.error());
@@ -560,20 +550,6 @@ auto StreamParserImpl::parse(Tokens tokens, bool is_interactive) -> Stream {
       cmds.pop();
 
       cmds.top().operands.push_back(std::move(rhs).operand(env));
-
-    } else if (token == "{") {
-      // If it looks like a closure, assume it is
-      auto is_closure = !ops.empty() && ops.top() == "|" && cmds.top().operands.empty();
-
-      ops.push(token);
-      auto &lhs = cmds.top();
-      auto &rhs = cmds.emplace();
-
-      rhs.scope = lhs.scope;
-
-      if (!is_closure) {
-        rhs.record_literal += "{";
-      }
 
     } else if (token == "}" && cmds.top().record_literal.empty()) {
       if (auto res = performOp([&](const auto &op) { return op != "{"; }); !res.has_value()) {
@@ -590,6 +566,30 @@ auto StreamParserImpl::parse(Tokens tokens, bool is_interactive) -> Stream {
         };
       } else {
         cmds.top().closure = std::move(rhs).buildClosure(env);
+      }
+
+    } else if (cmds.top().closure) {
+      return errorStream(Error::kMissingOperator);
+
+    } else if (token == "(") {
+      ops.push(token);
+      auto &lhs = cmds.top();
+      auto &rhs = cmds.emplace();
+
+      rhs.scope = lhs.scope;
+
+    } else if (token == "{") {
+      // If it looks like a closure, assume it is
+      auto is_closure = !ops.empty() && ops.top() == "|" && cmds.top().operands.empty();
+
+      ops.push(token);
+      auto &lhs = cmds.top();
+      auto &rhs = cmds.emplace();
+
+      rhs.scope = lhs.scope;
+
+      if (!is_closure) {
+        rhs.record_literal += "{";
       }
 
       // todo: generalize open ternary
