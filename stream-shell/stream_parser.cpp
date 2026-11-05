@@ -749,11 +749,15 @@ auto StreamParserImpl::performOp(const OpPred &pred) -> Result<void> {
       cmds.push(std::move(lhs));
 
     } else if (auto *var = isEnvOverride(lhs, ops.top())) {
-      if (!(lhs.operands = rhs.operands).empty()) {
-        lhs.operands.erase(lhs.operands.begin());
-        rhs.operands.resize(1);
+      if (rhs.operands.empty()) {
+        return std::unexpected(Error::kMissingOperand);
       }
-      lhs.scope.env_overrides[*var] = std::move(rhs).buildEnv(env);
+      auto &env_override = lhs.scope.env_overrides[*var];
+      lhs.operands = {std::make_move_iterator(rhs.operands.begin() + 1),  // invalidates var
+                      std::make_move_iterator(rhs.operands.end())};
+      rhs.operands.resize(1);
+
+      env_override = std::move(rhs).buildEnv(env);
       cmds.push(std::move(lhs));
 
     } else if (unaryLeftOp(lhs.operands.empty(), ops.top())) {
