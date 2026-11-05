@@ -90,9 +90,9 @@ struct ErrorStreamCommand final : StreamConstantCommand {
  * A Command implementation projecting an output Stream from a vector of Operands.
  */
 struct StreamLiteralCommand final : StreamConstantCommand {
-  StreamLiteralCommand(Env &env, Scope &scope, std::vector<Operand> operands)
+  StreamLiteralCommand(Env &env, Scope &&scope, std::vector<Operand> operands)
       : StreamConstantCommand(ranges::yield(operands) | ranges::views::join |
-                              ranges::views::for_each(ToStream(env, scope))) {}
+                              ranges::views::for_each(ToStream(env, std::move(scope)))) {}
 };
 
 #if !__EMSCRIPTEN__
@@ -296,7 +296,7 @@ struct CommandBuilder {
       }
     }
 
-    return std::make_unique<StreamLiteralCommand>(env, scope, std::move(operands));
+    return std::make_unique<StreamLiteralCommand>(env, std::move(scope), std::move(operands));
   }
 
   auto buildShared(Env &env) -> std::shared_ptr<Command> { return std::move(*this).build(env); }

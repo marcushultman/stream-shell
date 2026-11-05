@@ -8,7 +8,7 @@
  * Used to flatten Operands into a Stream.
  */
 struct ToStream {
-  ToStream(const Env &env, const Scope &scope) : _env{env}, _scope{scope} {}
+  ToStream(const Env &env, Scope &&scope) : _env{env}, _scope{std::move(scope)} {}
 
   auto operator()(const IsValue auto &value) const -> Stream { return ranges::yield(value); }
   auto operator()(const google::protobuf::Value &value) const -> Stream {
@@ -32,5 +32,5 @@ struct ToStream {
   auto operator()(const Operand &operand) const -> Stream { return std::visit(*this, operand); }
 
   const Env &_env;
-  const Scope &_scope;
+  Scope _scope;
 };
