@@ -1,5 +1,6 @@
 
 #include "stream-shell/stream_parser.h"
+#include <map>
 #include <string>
 #include <vector>
 #include <boost/test/unit_test.hpp>
@@ -79,10 +80,28 @@ std::vector<Value> makeValues(Args &&...args) {
 
 TestEnv env;
 
-auto parse(std::string input) {
+auto parse(std::string_view input, Env &env) {
   auto stream = makeStreamParser(env)->parse(tokenize(input));
   return stream | ranges::to<std::vector<Result<Value>>>();
 }
+
+auto parse(std::string_view input) {
+  return parse(input, env);
+}
+
+// Keep environment state local to each test, while preserving lazy stream definitions.
+struct StreamEnv : TestEnv {
+  std::map<StreamRef, EnvStream> streams;
+
+  EnvStream getEnv(StreamRef ref) const override {
+    auto it = streams.find(ref);
+    return it == streams.end() ? EnvStream{} : it->second;
+  }
+
+  void setEnv(StreamRef ref, EnvStream stream) override {
+    streams[std::move(ref)] = std::move(stream);
+  }
+};
 
 BOOST_AUTO_TEST_CASE(empty) {
   BOOST_TEST(parse("").empty());
@@ -164,6 +183,87 @@ BOOST_AUTO_TEST_CASE(builtins) {
 BOOST_AUTO_TEST_CASE(closure_regression) {
   BOOST_TEST(parse("1..3 | { 1 | 2 }") == makeValues(2, 2, 2), each);
   BOOST_TEST(parse("1..3 | { 1..2 | 2 }") == makeValues(2, 2, 2), each);
+}
+
+BOOST_AUTO_TEST_CASE(readme_streams_and_expressions) {
+  BOOST_TEST(parse(R"("I'm just a single string")") == makeValues("I'm just a single string"sv),
+             each);
+  BOOST_TEST(parse("true 1 `foo`") == makeValues(true, 1, "foo"sv), each);
+  BOOST_TEST(parse(R"(1 + 2 3 "foo" + "bar" 10 % 3)") == makeValues(3, 3, "foobar"sv, 1), each);
+  BOOST_TEST(parse("1\n2\n3") == makeValues(1, 2, 3), each);
+  BOOST_TEST(parse("1 (2 (3 4)) 5") == makeValues(1, 2, 3, 4, 5), each);
+  BOOST_TEST(parse(R"({ name: "Albert" } { name: "Bernard" })") ==
+                 makeValues(JSON(R"({name:"Albert"})"), JSON(R"({name:"Bernard"})")),
+             each);
+}
+
+BOOST_AUTO_TEST_CASE(readme_list_index) {
+  BOOST_TEST(
+      parse("{ numbers: [1, 2] } { numbers: [3, 4] } | { e -> e.numbers.0 }") == makeValues(1, 3),
+      each);
+}
+
+BOOST_AUTO_TEST_CASE(readme_nested_pipeline) {
+  // Exercise the README's friends traversal separately from its unsupported
+  // ${p.name} string interpolation syntax.
+  BOOST_TEST(parse(R"cmd(
+    (
+      { name: "Albert", friends: [{ name: "Bernard" }, { name: "Cedric" }] }
+      { name: "Derek" }
+    ) | { person -> person.name (person.friends | { p -> p.name }) }
+  )cmd") == makeValues("Albert"sv, "Bernard"sv, "Cedric"sv, "Derek"sv),
+             each);
+}
+
+BOOST_AUTO_TEST_CASE(readme_environment_streams) {
+  StreamEnv local;
+  BOOST_TEST(parse("$myVar = 100..", local).empty());
+  // Bound consumption in the test: an infinite assignment must stay lazy.
+  auto input = std::string("$myVar");
+  auto stream = makeStreamParser(local)->parse(tokenize(input));
+  auto first = stream | ranges::views::take(3) | ranges::to<std::vector<Result<Value>>>();
+  BOOST_TEST(first == makeValues(100, 101, 102), each);
+
+  BOOST_TEST(parse("$myVar = 1 2 3", local).empty());
+  BOOST_TEST(parse("$myVar", local) == makeValues(1, 2, 3), each);
+  BOOST_TEST(parse("$myVar", local) == makeValues(1, 2, 3), each);
+  BOOST_TEST(parse("$myVar = 4 5", local).empty());
+  BOOST_TEST(parse("$myVar", local) == makeValues(4, 5), each);
+}
+
+BOOST_AUTO_TEST_CASE(readme_assignment_defers_side_effects) {
+  StreamEnv local;
+  BOOST_TEST(parse("$deferred = exit", local).empty());
+  BOOST_TEST(!local.exited);
+  BOOST_TEST(parse("$deferred", local).empty());
+  BOOST_TEST(local.exited);
+}
+
+BOOST_AUTO_TEST_CASE(readme_environment_override) {
+  StreamEnv local;
+  BOOST_TEST(parse("$FOO = 'original'", local).empty());
+  BOOST_TEST(parse(R"(FOO="bar" $FOO)", local) == makeValues("bar"sv), each);
+  BOOST_TEST(parse("$FOO", local) == makeValues("original"sv), each);
+  // A local override takes only the next operand, leaving the rest as output.
+  BOOST_TEST(parse("FOO=1 $FOO 2", local) == makeValues(1, 2), each);
+}
+
+BOOST_AUTO_TEST_CASE(readme_string_quoting_and_interpolation) {
+  StreamEnv local;
+  BOOST_TEST(parse("$HOME = '/Users/marcus'", local).empty());
+  BOOST_TEST(parse("`Home: $HOME`", local) == makeValues("Home: /Users/marcus"sv), each);
+  BOOST_TEST(parse(R"cmd("'single'" '"double"')cmd") == makeValues("'single'"sv, "\"double\""sv),
+             each);
+  BOOST_TEST(parse(R"cmd("$HOME" '$HOME')cmd", local) == makeValues("$HOME"sv, "$HOME"sv), each);
+}
+
+BOOST_AUTO_TEST_CASE(readme_command_flags_and_subcommands) {
+  // echo exposes the command configuration, avoiding external processes and
+  // nondeterministic option ordering when serializing it back into argv.
+  BOOST_TEST(parse("echo --verbose -ab subcommand 42 --no-c") ==
+                 makeValues(JSON(R"({verbose:true,a:true,b:true,subcommand:{
+                   "@":[42],c:false}})")),
+             each);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
