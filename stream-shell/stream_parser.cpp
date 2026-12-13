@@ -702,6 +702,12 @@ auto StreamParserImpl::toOperand(ranges::bidirectional_range auto token) -> std:
   };
 
   if (ranges::starts_with(token, "--"sv)) {
+    if (ranges::equal(token, "--"sv)) {
+      google::protobuf::Value val;
+      val.set_string_value("--");
+      return val;
+    }
+
     auto key = token | ranges::views::drop(2);
 
     google::protobuf::Value val;

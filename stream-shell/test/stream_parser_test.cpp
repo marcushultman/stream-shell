@@ -266,4 +266,10 @@ BOOST_AUTO_TEST_CASE(readme_command_flags_and_subcommands) {
              each);
 }
 
+BOOST_AUTO_TEST_CASE(readme_command_sentinel) {
+  BOOST_TEST(parse("echo subcommand 42 -- foo") ==
+                 makeValues(JSON(R"({subcommand:{"@":[42,"--","foo"]}})")),
+             each);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
