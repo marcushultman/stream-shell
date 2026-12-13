@@ -139,7 +139,7 @@ BOOST_AUTO_TEST_CASE(options) {
   BOOST_TEST(parse("-ABC") == makeValues(JSON("{ A: true, B: true, C: true }")), each);
   BOOST_TEST(parse("--foo") == makeValues(JSON("{ foo: true }")), each);
   BOOST_TEST(parse("--no-foo") == makeValues(JSON("{ foo: false }")), each);
-  BOOST_TEST(parse("--foo=bar") == makeValues(JSON("{ foo: [\"bar\"] }")), each);
+  BOOST_TEST(parse("--foo=bar") == makeValues(JSON("{ foo: \"bar\" }")), each);
   BOOST_TEST(parse("--foo --bar") == makeValues(JSON("{ foo: true }"), JSON("{ bar: true }")),
              each);
 }
@@ -255,6 +255,12 @@ BOOST_AUTO_TEST_CASE(readme_string_quoting_and_interpolation) {
   BOOST_TEST(parse(R"cmd("'single'" '"double"')cmd") == makeValues("'single'"sv, "\"double\""sv),
              each);
   BOOST_TEST(parse(R"cmd("$HOME" '$HOME')cmd", local) == makeValues("$HOME"sv, "$HOME"sv), each);
+}
+
+BOOST_AUTO_TEST_CASE(readme_option_assignment) {
+  BOOST_TEST(
+      parse(R"(--foo=42 --bar="foo")") == makeValues(JSON("{foo:42}"), JSON(R"({bar:"foo"})")),
+      each);
 }
 
 BOOST_AUTO_TEST_CASE(readme_command_flags_and_subcommands) {

@@ -48,10 +48,11 @@ struct Assignment {
     if (!lhs.has_struct_value() || lhs.struct_value().fields().size() != 1) {
       return ranges::yield(std::unexpected(Error::kInvalidStructOp));
     }
+
     google::protobuf::Value result;
-    *(*result.mutable_struct_value()->mutable_fields())[lhs.struct_value().fields().begin()->first]
-         .mutable_list_value()
-         ->add_values() = rhs;
+    (*result.mutable_struct_value()->mutable_fields())[lhs.struct_value().fields().begin()->first] =
+        rhs;
+
     return ranges::yield(result);
   }
   Stream operator()(const auto &...) { return ranges::yield(std::unexpected(Error::kInvalidOp)); }
