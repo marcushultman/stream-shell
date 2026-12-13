@@ -263,6 +263,15 @@ BOOST_AUTO_TEST_CASE(readme_option_assignment) {
       each);
 }
 
+BOOST_AUTO_TEST_CASE(command_repeated_options) {
+  BOOST_TEST(parse("echo --foo=1 { foo: [2,3] } sub --foo=4 --foo=5") ==
+                 makeValues(JSON(R"({foo:[1,2,3],sub:{foo:[4,5]}})")),
+             each);
+  BOOST_TEST(
+      parse("args --foo=1 { foo: [2,3] } -- tail") == makeValues("--foo=1 --foo=2 --foo=3 -- tail"sv),
+      each);
+}
+
 BOOST_AUTO_TEST_CASE(readme_command_flags_and_subcommands) {
   // echo exposes the command configuration, avoiding external processes and
   // nondeterministic option ordering when serializing it back into argv.

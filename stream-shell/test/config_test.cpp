@@ -76,14 +76,13 @@ BOOST_AUTO_TEST_CASE(to_config_records_strings_and_positionals) {
       {"option values", R"([{"count":42}, {"name":"Cedric"}])",
        R"({"count":42,"name":"Cedric"})"},
       {"merge disjoint records", R"([{"a":1}, {"b":2}])", R"({"a":1,"b":2})"},
-      // Struct fields are protobuf map entries: the incoming entry replaces an
-      // existing entry, including a nested record or list stored as its Value.
-      {"replace scalar", R"([{"a":1}, {"a":2}])", R"({"a":2})"},
-      {"replace nested map value", R"([{"x":{"a":1}}, {"x":{"b":2}}])",
-       R"({"x":{"b":2}})"},
-      {"replace list map value", R"([{"x":[1,2]}, {"x":[3]}])", R"({"x":[3]})"},
-      {"replace kind of map value", R"([{"x":1}, {"x":{"a":2}}])",
-       R"({"x":{"a":2}})"},
+      {"collect repeated scalars", R"([{"a":1}, {"a":2}, {"a":3}])", R"({"a":[1,2,3]})"},
+      {"keep repeated records intact",
+       R"([{"x":{"a":1}}, {"x":{"b":2}}])",
+       R"({"x":[{"a":1},{"b":2}]})"},
+      {"concatenate lists", R"([{"x":[1,[2]]}, {"x":[3]}])", R"({"x":[1,[2],3]})"},
+      {"mix scalars and lists", R"([{"x":1}, {"x":[2,3]}, {"x":4}])", R"({"x":[1,2,3,4]})"},
+      {"empty list contributes no items", R"([{"x":[]}, {"x":1}, {"x":[]}])", R"({"x":[1]})"},
       {"one subcommand", R"(["subcommand"])", R"({"subcommand":{}})"},
       {"subcommand options", R"([{"verbose":true}, "subcommand", {"count":42}])",
        R"({"verbose":true,"subcommand":{"count":42}})"},
@@ -225,6 +224,13 @@ BOOST_AUTO_TEST_CASE(to_args_false_flags) {
       BOOST_CHECK(actual == negated || actual == assigned);
     }
   }
+}
+
+BOOST_AUTO_TEST_CASE(to_args_expands_option_lists) {
+  checkArgs(R"({"tag":["first","two words",42,true,false]})",
+            {"--tag=first", "--tag=two words", "--tag=42", "--tag", "--tag=false"});
+  checkArgs(R"({"item":[{"x":1},[2,3]]})", {"--item={\"x\":1}", "--item=[2,3]"});
+  checkArgs(R"({"tag":[]})", {});
 }
 
 BOOST_AUTO_TEST_CASE(to_args_positionals_preserve_order_and_string_contents) {

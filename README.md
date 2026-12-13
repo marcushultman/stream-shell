@@ -124,7 +124,9 @@ Streams are transformed in stages chained together into a pipeline with the `|`-
 
 ### Command configuration (record)
 
-Like many other shells, if the first value in an expression identifies an executable binary or builtin function, the expression is interpreted as a command. The remaining values (command arguments) are all conceptually part of the same command configuration, and will be consumed and merged into a single record value upon execution. Record values uses protobuf merging strategy. Whenever a string value is encountered, a nested record is added using the value as key into which subsequent record-values are merged. Non-string primitives (or any values after encoutering `"--"`) will be placed in a list keyed by `"@"`, only added if non-empty. This way, trivial arguments are bi-directionally convertible.
+Like many other shells, if the first value in an expression identifies an executable binary or builtin function, the expression is interpreted as a command. The remaining values are merged into a single configuration record. String arguments select a nested record for a subcommand. Non-string primitives are collected in the current record's `"@"` list, along with `--` and every value that follows it.
+
+Ordinary record arguments merge field by field at the current command level. A field supplied once keeps its value. Repeating a field collects its values in a list in the order they were supplied. A list contributes its elements, so `--tag=one { tag: ["two", "three"] }` produces `{ tag: ["one", "two", "three"] }`. Nested records are kept intact as values.
 
 Example:
 ```
@@ -146,7 +148,7 @@ is parsed as
 
 ### Executable binaries
 
-Streams can be generated or transformed by executing arbitrary binaries, or scripts, on your system. If the first value in an expression is a string that references an executable binary either via a relative path from the current working directory, an absolute path, or found in any of the locations listed in the `$PATH` environment stream, then an instance of that program will launch when values are consumed from the output stream of the command. The command configuration record is serialized into a list of string tokens and passed as arguments (mostly resembling the way it was written before merged into a record).
+Streams can be generated or transformed by executing arbitrary binaries, or scripts, on your system. If the first value in an expression is a string that references an executable binary either via a relative path from the current working directory, an absolute path, or found in any of the locations listed in the `$PATH` environment stream, then an instance of that program will launch when values are consumed from the output stream of the command. The configuration is serialized into arguments. A list-valued option emits one argument per item in list order, so the tags above become `--tag=one --tag=two --tag=three`. An empty option list emits no arguments.
 
 ### Builtins
 

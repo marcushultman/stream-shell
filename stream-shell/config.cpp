@@ -53,7 +53,26 @@ bool merge(Env &, Buffer &buffer, const google::protobuf::Value &val) {
     }
 
   } else if (val.has_struct_value()) {
-    buffer.merge_target->MergeFrom(val.struct_value());
+    auto &fields = *buffer.merge_target->mutable_fields();
+    for (const auto &[key, incoming] : val.struct_value().fields()) {
+      auto [it, inserted] = fields.try_emplace(key, incoming);
+      if (inserted) {
+        continue;
+      }
+
+      auto &current = it->second;
+      if (!current.has_list_value()) {
+        auto previous = std::move(current);
+        *current.mutable_list_value()->add_values() = std::move(previous);
+      }
+      auto *values = current.mutable_list_value()->mutable_values();
+      if (incoming.has_list_value()) {
+        const auto &items = incoming.list_value().values();
+        values->Add(items.begin(), items.end());
+      } else {
+        *values->Add() = incoming;
+      }
+    }
 
   } else {
     buffer.append(val);
@@ -150,17 +169,27 @@ std::vector<std::string> toArgs(const google::protobuf::Struct &config) {
 
   std::vector<std::string> args;
 
+  auto append_option = [&](const std::string &key, const google::protobuf::Value &value) {
+    if (value.has_bool_value() && value.bool_value()) {
+      args.push_back((key.size() == 1 ? "-" : "--") + key);
+    } else {
+      args.push_back("--" + key + "=" +
+                     (value.has_string_value() ? value.string_value() : to_string(value)));
+    }
+  };
+
   // Options precede positionals so that a retained "--" cannot turn them
   // into positional arguments. Descend into subcommands only after this level.
   for (const auto &[key, value] : config.fields()) {
     if ((key == "@"sv && value.has_list_value()) || value.has_struct_value()) {
       continue;
     }
-    if (value.has_bool_value() && value.bool_value()) {
-      args.push_back((key.size() == 1 ? "-" : "--") + key);
+    if (value.has_list_value()) {
+      for (const auto &item : value.list_value().values()) {
+        append_option(key, item);
+      }
     } else {
-      args.push_back("--" + key + "=" +
-                     (value.has_string_value() ? value.string_value() : to_string(value)));
+      append_option(key, value);
     }
   }
 
