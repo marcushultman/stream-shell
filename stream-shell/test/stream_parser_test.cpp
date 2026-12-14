@@ -272,6 +272,47 @@ BOOST_AUTO_TEST_CASE(command_repeated_options) {
       each);
 }
 
+BOOST_AUTO_TEST_CASE(add_struct_records) {
+  BOOST_TEST(parse("{a:1, shared:{old:true}} + {b:2, shared:{new:true}}") ==
+                 makeValues(JSON("{a:1, b:2, shared:{new:true}}")),
+             each);
+}
+
+BOOST_AUTO_TEST_CASE(add_typed_records) {
+  auto add = [](const Value &lhs, const Value &rhs) {
+    auto result = std::visit(OperandOp(Token("+"sv)), lhs, rhs);
+    return std::get<Stream>(result) | ranges::to<std::vector<Result<Value>>>();
+  };
+
+  auto left = makeValue(JSON("{a:1, shared:1}"));
+  auto right = makeValue(JSON("{b:2, shared:2}"));
+  google::protobuf::Any typed_left, typed_right;
+  BOOST_REQUIRE(typed_left.PackFrom(left.struct_value()));
+  BOOST_REQUIRE(typed_right.PackFrom(right.struct_value(), "example.test"));
+
+  auto result = add(typed_left, typed_right);
+  BOOST_REQUIRE_EQUAL(result.size(), 1);
+  BOOST_REQUIRE(result.front().has_value());
+  google::protobuf::Value unpacked;
+  BOOST_REQUIRE(std::get<google::protobuf::Any>(*result.front())
+                    .UnpackTo(unpacked.mutable_struct_value()));
+  BOOST_TEST(unpacked == makeValue(JSON("{a:1, b:2, shared:2}")));
+
+  BOOST_TEST(add(left, typed_right) == makeValues(JSON("{a:1, b:2, shared:2}")), each);
+  BOOST_TEST(add(typed_right, left) == makeValues(JSON("{a:1, b:2, shared:1}")), each);
+
+  google::protobuf::Any different_type, unknown, malformed = typed_right;
+  BOOST_REQUIRE(different_type.PackFrom(google::protobuf::ListValue{}));
+  unknown.set_type_url("example.test/test.Unknown");
+  malformed.set_value("\xff");
+  const std::vector<Result<Value>> error = {std::unexpected(Error::kInvalidStructOp)};
+  BOOST_TEST(add(typed_left, different_type) == error, each);
+  BOOST_TEST(add(left, unknown) == error, each);
+  BOOST_TEST(add(unknown, left) == error, each);
+  BOOST_TEST(add(left, malformed) == error, each);
+  BOOST_TEST(add(malformed, left) == error, each);
+}
+
 BOOST_AUTO_TEST_CASE(readme_command_flags_and_subcommands) {
   // echo exposes the command configuration, avoiding external processes and
   // nondeterministic option ordering when serializing it back into argv.

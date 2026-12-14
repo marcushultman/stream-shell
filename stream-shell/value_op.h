@@ -2,12 +2,19 @@
 
 #include "stream_parser.h"
 
+#include <functional>
 #include <google/protobuf/any.pb.h>
 #include <google/protobuf/struct.pb.h>
-#include <google/protobuf/util/json_util.h>
+
+namespace value_op {
+Stream addRecords(const google::protobuf::Value &lhs, const google::protobuf::Value &rhs);
+Stream addRecords(const google::protobuf::Any &lhs, const google::protobuf::Any &rhs);
+Stream addRecords(const google::protobuf::Value &lhs, const google::protobuf::Any &rhs);
+Stream addRecords(const google::protobuf::Any &lhs, const google::protobuf::Value &rhs);
+}  // namespace value_op
 
 /**
- * Given a template functor, try performing the operation on 1 to 2 primitives.
+ * Apply a functor to primitives or dispatch record addition.
  */
 template <typename Op, typename Type = void>
 struct ValueOp {
@@ -49,6 +56,13 @@ struct ValueOp {
     return ranges::yield(result);
   }
 
+  Stream operator()(const auto &lhs, const auto &rhs) {
+    if constexpr (std::is_same_v<Op, std::plus<>> && requires { value_op::addRecords(lhs, rhs); }) {
+      return value_op::addRecords(lhs, rhs);
+    }
+    return ranges::yield(std::unexpected(Error::kInvalidOp));
+  }
+
   Stream operator()(const google::protobuf::Value &lhs, const google::protobuf::Value &rhs) {
     google::protobuf::Value result;
     if (lhs.has_number_value() && rhs.has_number_value()) {
@@ -88,6 +102,11 @@ struct ValueOp {
       }
 
     } else {
+      if constexpr (std::is_same_v<Op, std::plus<>>) {
+        if (lhs.has_struct_value() && rhs.has_struct_value()) {
+          return value_op::addRecords(lhs, rhs);
+        }
+      }
       return ranges::yield(std::unexpected(Error::kInvalidOp));
     }
     return ranges::yield(result);

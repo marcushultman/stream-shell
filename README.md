@@ -98,6 +98,11 @@ Single-value records like these can also be assigned to.
 { bar: "foo" }
 ```
 
+Use `+` to merge records. For untyped records, a field on the right replaces the
+same field on the left. Two typed records must have the same type and merge
+according to that type's schema. Mixing typed and untyped records produces an
+untyped record and requires the typed record's schema to be available.
+
 Records may be strongly typed using a schema.
 
 ```

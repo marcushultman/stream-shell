@@ -37,6 +37,7 @@ cc_library(
     "stream_parser.cpp",
     "stream_printer.cpp",
     "tokenize.cpp",
+    "value_op.cpp",
   ],
   deps = [
     "@protobuf//:json_util",
