@@ -10,7 +10,7 @@ namespace {
 
 namespace pb = google::protobuf;
 
-Result<pb::Value> unpackRecord(const pb::Any &any) {
+Result<pb::Any> packRecordAs(const pb::Value &record, const pb::Any &any) {
   std::string type;
   if (!pb::Any::ParseAnyTypeUrl(any.type_url(), &type)) {
     return std::unexpected(Error::kInvalidStructOp);
@@ -22,13 +22,20 @@ Result<pb::Value> unpackRecord(const pb::Any &any) {
 
   pb::DynamicMessageFactory factory;
   std::unique_ptr<pb::Message> message(factory.GetPrototype(descriptor)->New());
-  std::string json;
-  pb::Value record;
-  if (!any.UnpackTo(message.get()) || !pb::json::MessageToJsonString(*message, &json).ok() ||
-      !pb::json::JsonStringToMessage(json, record.mutable_struct_value()).ok()) {
+  if (!any.UnpackTo(message.get())) {
     return std::unexpected(Error::kInvalidStructOp);
   }
-  return record;
+
+  message->Clear();
+  std::string json;
+  pb::Any result;
+  result.set_type_url(any.type_url());
+  if (!pb::json::MessageToJsonString(record.struct_value(), &json).ok() ||
+      !pb::json::JsonStringToMessage(json, message.get()).ok() ||
+      !message->SerializeToString(result.mutable_value())) {
+    return std::unexpected(Error::kInvalidStructOp);
+  }
+  return result;
 }
 
 }  // namespace
@@ -56,16 +63,16 @@ Stream addRecords(const pb::Value &lhs, const pb::Any &rhs) {
   if (!lhs.has_struct_value()) {
     return ranges::yield(std::unexpected(Error::kInvalidOp));
   }
-  auto record = unpackRecord(rhs);
-  return record ? addRecords(lhs, *record) : ranges::yield(std::unexpected(record.error()));
+  auto record = packRecordAs(lhs, rhs);
+  return record ? addRecords(*record, rhs) : ranges::yield(std::unexpected(record.error()));
 }
 
 Stream addRecords(const pb::Any &lhs, const pb::Value &rhs) {
   if (!rhs.has_struct_value()) {
     return ranges::yield(std::unexpected(Error::kInvalidOp));
   }
-  auto record = unpackRecord(lhs);
-  return record ? addRecords(*record, rhs) : ranges::yield(std::unexpected(record.error()));
+  auto record = packRecordAs(rhs, lhs);
+  return record ? addRecords(lhs, *record) : ranges::yield(std::unexpected(record.error()));
 }
 
 }  // namespace value_op

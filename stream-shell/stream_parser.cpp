@@ -1,5 +1,6 @@
 #include "stream_parser.h"
 
+#include <cctype>
 #include <expected>
 #include <filesystem>
 #include <functional>
@@ -29,15 +30,6 @@
 namespace {
 
 using namespace std::string_view_literals;
-
-#if 0
-
-inline auto lookupType(std::string_view name) {
-  auto *pool = google::protobuf::DescriptorPool::generated_pool();
-  return pool ? pool->FindMessageTypeByName(name) : nullptr;
-}
-
-#endif
 
 #if !__EMSCRIPTEN__
 
@@ -670,6 +662,17 @@ auto StreamParserImpl::toOperand(ranges::bidirectional_range auto token) -> std:
   if (ranges::starts_with(token, "$"sv)) {
     return StreamRef::fromToken(token);
   }
+  if (ranges::starts_with(token, "@"sv) && !ranges::equal(token, "@"sv)) {
+    auto url = token | ranges::views::drop(1) | ranges::to<std::string>;
+    if (std::isalnum(static_cast<unsigned char>(url.front())) || url.front() == '_') {
+      if (!url.contains('/')) {
+        url.insert(0, "type.googleapis.com/");
+      }
+      google::protobuf::Any value;
+      value.set_type_url(std::move(url));
+      return value;
+    }
+  }
   if (ranges::starts_with(token, "`"sv)) {
     auto to_str = ToString::Operand(env, scope, true);
     return ranges::yield(lift(trim(token, 1, 1) | ranges::views::split(' ') |
@@ -785,8 +788,9 @@ auto StreamParserImpl::performOp(const OpPred &pred) -> Result<void> {
       if (lhs.operands.empty() || rhs.operands.empty()) {
         return std::unexpected(Error::kMissingOperand);
       }
-      rhs.operands[0] = std::visit(
-          OperandOp(ops.top()), std::move(lhs.operands.back()), std::move(rhs.operands[0]));
+      rhs.operands.front() = std::visit(OperandOp(ops.top(), env, lhs.scope, rhs.scope),
+                                        std::move(lhs.operands.back()),
+                                        std::move(rhs.operands.front()));
       lhs.operands.pop_back();
       lhs.operands.append_range(rhs.operands);
       cmds.push(std::move(lhs));

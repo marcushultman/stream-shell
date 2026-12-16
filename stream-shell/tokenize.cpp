@@ -1,5 +1,6 @@
 #include "tokenize.h"
 
+#include <cctype>
 #include <variant>
 #include "stream-shell/trim.h"
 
@@ -22,7 +23,8 @@ struct Tokenizer {
     char type = 0;
   };
   struct StreamRef {};
-  using Type = std::variant<Init, Word, Operator, Number, String, StreamRef>;
+  struct TypeRef {};
+  using Type = std::variant<Init, Word, Operator, Number, String, StreamRef, TypeRef>;
 
   bool operator()(const Init &, char c) {
     if (ranges::contains("\"'`"sv, c)) {
@@ -33,6 +35,8 @@ struct Tokenizer {
       _type = Number(c == '0' ? Number::kUnknown : Number::kDec);
     } else if (c == '$') {
       _type = StreamRef();
+    } else if (c == '@') {
+      _type = TypeRef();
     } else if (std::isspace(c) || ranges::contains("(){}[]\"'`;:,"sv, c)) {
       _type = Init();
     } else {
@@ -94,6 +98,13 @@ struct Tokenizer {
     }
     _type = StreamRef();
     return true;
+  }
+
+  bool operator()(TypeRef &, char c) {
+    if (std::isalnum(static_cast<unsigned char>(c)) || ranges::contains("._-/:~"sv, c)) {
+      return true;
+    }
+    return (*this)(Init(), c);
   }
 
  public:

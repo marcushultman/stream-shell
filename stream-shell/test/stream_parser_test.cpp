@@ -278,6 +278,52 @@ BOOST_AUTO_TEST_CASE(add_struct_records) {
              each);
 }
 
+BOOST_AUTO_TEST_CASE(arithmetic_pairs_stream_items) {
+  BOOST_TEST(parse("(1 2) + (10 20)") == makeValues(11, 22), each);
+  BOOST_TEST(parse("(1 2) + (10 20 30 40 50)") == makeValues(11, 22, 31, 42, 51), each);
+  BOOST_TEST(parse("(10 20 30 40 50) - (1 2)") == makeValues(9, 18, 29, 38, 49), each);
+  BOOST_TEST(parse("3 * (1 2 3)") == makeValues(3, 6, 9), each);
+  BOOST_TEST(parse("(6 8 10) / 2") == makeValues(3, 4, 5), each);
+  BOOST_TEST(parse("() + (1 2)").empty());
+  BOOST_TEST(parse("(1 2) + ()").empty());
+  BOOST_TEST(parse("1..2 | { i -> i * (2 3) }") == makeValues(2, 3, 4, 6), each);
+}
+
+BOOST_AUTO_TEST_CASE(comparisons_pair_stream_items) {
+  BOOST_TEST(parse("('a' 'b' 'c') < ('b' 'a')") == makeValues(true, false, false), each);
+  BOOST_TEST(parse("'b' == ('a' 'b' 'c')") == makeValues(false, true, false), each);
+
+  StreamEnv local;
+  BOOST_TEST(parse("$values = 'a' 'b' 'c'", local).empty());
+  BOOST_TEST(parse("$values == 'b'", local) == makeValues(false, true, false), each);
+}
+
+BOOST_AUTO_TEST_CASE(arithmetic_streams_stay_lazy_and_replayable) {
+  StreamEnv local;
+  BOOST_TEST(parse("$offsets = 10 20", local).empty());
+  BOOST_TEST(parse("$offsets + $offsets", local) == makeValues(20, 40), each);
+  BOOST_TEST(parse("$sum = (1 2 3) + $offsets", local).empty());
+  BOOST_TEST(parse("$sum", local) == makeValues(11, 22, 13), each);
+  BOOST_TEST(parse("$sum", local) == makeValues(11, 22, 13), each);
+
+  auto stream = makeStreamParser(local)->parse(tokenize("$offsets + (1..)"sv));
+  auto first = stream | ranges::views::take(5) | ranges::to<std::vector<Result<Value>>>();
+  BOOST_TEST(first == makeValues(11, 22, 13, 24, 15), each);
+}
+
+BOOST_AUTO_TEST_CASE(arithmetic_populates_each_typed_record) {
+  auto result = parse("@google.protobuf.Struct + (--name=a --name=b)");
+  BOOST_REQUIRE_EQUAL(result.size(), 2);
+  for (std::size_t i = 0; i < result.size(); ++i) {
+    BOOST_REQUIRE(result[i].has_value());
+    const auto *typed = std::get_if<google::protobuf::Any>(&*result[i]);
+    BOOST_REQUIRE(typed);
+    google::protobuf::Value unpacked;
+    BOOST_REQUIRE(typed->UnpackTo(unpacked.mutable_struct_value()));
+    BOOST_TEST(unpacked == makeValue(i == 0 ? JSON(R"({name:"a"})") : JSON(R"({name:"b"})")));
+  }
+}
+
 BOOST_AUTO_TEST_CASE(add_typed_records) {
   auto add = [](const Value &lhs, const Value &rhs) {
     auto result = std::visit(OperandOp(Token("+"sv)), lhs, rhs);
@@ -290,16 +336,19 @@ BOOST_AUTO_TEST_CASE(add_typed_records) {
   BOOST_REQUIRE(typed_left.PackFrom(left.struct_value()));
   BOOST_REQUIRE(typed_right.PackFrom(right.struct_value(), "example.test"));
 
-  auto result = add(typed_left, typed_right);
-  BOOST_REQUIRE_EQUAL(result.size(), 1);
-  BOOST_REQUIRE(result.front().has_value());
-  google::protobuf::Value unpacked;
-  BOOST_REQUIRE(std::get<google::protobuf::Any>(*result.front())
-                    .UnpackTo(unpacked.mutable_struct_value()));
-  BOOST_TEST(unpacked == makeValue(JSON("{a:1, b:2, shared:2}")));
-
-  BOOST_TEST(add(left, typed_right) == makeValues(JSON("{a:1, b:2, shared:2}")), each);
-  BOOST_TEST(add(typed_right, left) == makeValues(JSON("{a:1, b:2, shared:1}")), each);
+  auto check_sum = [&](const Value &lhs, const Value &rhs, JSON expected) {
+    auto result = add(lhs, rhs);
+    BOOST_REQUIRE_EQUAL(result.size(), 1);
+    BOOST_REQUIRE(result.front().has_value());
+    const auto *typed = std::get_if<google::protobuf::Any>(&*result.front());
+    BOOST_REQUIRE(typed);
+    google::protobuf::Value unpacked;
+    BOOST_REQUIRE(typed->UnpackTo(unpacked.mutable_struct_value()));
+    BOOST_TEST(unpacked == makeValue(expected));
+  };
+  check_sum(typed_left, typed_right, JSON("{a:1, b:2, shared:2}"));
+  check_sum(left, typed_right, JSON("{a:1, b:2, shared:2}"));
+  check_sum(typed_right, left, JSON("{a:1, b:2, shared:1}"));
 
   google::protobuf::Any different_type, unknown, malformed = typed_right;
   BOOST_REQUIRE(different_type.PackFrom(google::protobuf::ListValue{}));
@@ -311,6 +360,33 @@ BOOST_AUTO_TEST_CASE(add_typed_records) {
   BOOST_TEST(add(unknown, left) == error, each);
   BOOST_TEST(add(left, malformed) == error, each);
   BOOST_TEST(add(malformed, left) == error, each);
+}
+
+BOOST_AUTO_TEST_CASE(type_references) {
+  auto result = parse("@google.protobuf.Struct "
+                      "@https://example.test/types/google.protobuf.Struct+{name: 'Albert'} "
+                      "{name: 'Bernard'}");
+  BOOST_REQUIRE_EQUAL(result.size(), 3);
+  BOOST_REQUIRE(result[0].has_value());
+  const auto *empty = std::get_if<google::protobuf::Any>(&*result[0]);
+  BOOST_REQUIRE(empty);
+  BOOST_TEST(empty->type_url() == "type.googleapis.com/google.protobuf.Struct");
+  BOOST_TEST(empty->value().empty());
+  BOOST_REQUIRE(result[1].has_value());
+  const auto *typed = std::get_if<google::protobuf::Any>(&*result[1]);
+  BOOST_REQUIRE(typed);
+  BOOST_TEST(typed->type_url() == "https://example.test/types/google.protobuf.Struct");
+  google::protobuf::Value unpacked;
+  BOOST_REQUIRE(typed->UnpackTo(unpacked.mutable_struct_value()));
+  BOOST_TEST(unpacked == makeValue(JSON(R"({name:"Albert"})")));
+  BOOST_REQUIRE(result[2].has_value());
+  BOOST_TEST(*result[2] == Value(makeValue(JSON(R"({name:"Bernard"})"))));
+
+  BOOST_TEST(parse("google.protobuf.Struct {} '@google.protobuf.Struct'") ==
+                 makeValues("google.protobuf.Struct"sv, JSON("{}"), "@google.protobuf.Struct"sv),
+             each);
+  const std::vector<Result<Value>> error = {std::unexpected(Error::kInvalidStructOp)};
+  BOOST_TEST(parse("@example.test/test.Unknown + {}") == error, each);
 }
 
 BOOST_AUTO_TEST_CASE(readme_command_flags_and_subcommands) {

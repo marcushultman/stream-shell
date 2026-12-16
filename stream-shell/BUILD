@@ -33,6 +33,7 @@ cc_library(
   srcs = [
     "config.cpp",
     "env_impl.cpp",
+    "operand_op.cpp",
     "process_stream.cpp",
     "stream_parser.cpp",
     "stream_printer.cpp",

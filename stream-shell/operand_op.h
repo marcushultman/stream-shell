@@ -79,12 +79,28 @@ struct Background {
   }
 };
 
-/**
- * Visits Operand variants transforming Values. For use in operators and builins
- */
+struct Scope;
+
+namespace operand_op {
+using ValuePair = std::pair<Result<Value>, Result<Value>>;
+ranges::any_view<ValuePair> zipRepeating(Stream lhs, Stream rhs);
+
+struct BinaryContext {
+  const Env &env;
+  const Scope &lhs_scope;
+  const Scope &rhs_scope;
+
+  bool sharesStream(const StreamRef &lhs, const StreamRef &rhs) const;
+};
+
+Stream resolveStream(const Env &env, const Scope &scope, const StreamRef &ref);
+}  // namespace operand_op
+
+/** Applies value operations to operands and their stream elements. */
 template <typename ValueT>
 struct ValueTransform {
-  ValueTransform(ValueT &&value_t) : _value_t(std::move(value_t)) {}
+  ValueTransform(ValueT value_t, const operand_op::BinaryContext *context = nullptr)
+      : _value_t(std::move(value_t)), _context(context) {}
 
   auto operator()(const IsValue auto &...v) -> Stream { return _value_t(v...); }
   auto operator()(const auto &...v) -> Stream { return eval(v...); }
@@ -106,22 +122,53 @@ struct ValueTransform {
     return eval(Stream(ranges::yield(lhs)), rhs);
   }
   auto eval(const Stream &lhs, const Stream &rhs) -> Stream {
-    return ranges::views::zip(Stream(lhs), Stream(rhs)) |
-           ranges::views::for_each([op = *this](const auto &results) mutable -> Stream {
-             auto &[lhs, rhs] = results;
+    return operand_op::zipRepeating(lhs, rhs) |
+           ranges::views::for_each([op = ValueTransform(_value_t)](const auto &results) mutable {
+             const auto &[lhs, rhs] = results;
              return op.eval(lhs, rhs);
            });
+  }
+  auto eval(const StreamRef &lhs, const auto &rhs) -> Stream {
+    if (!_context) {
+      return ranges::yield(std::unexpected(Error::kInvalidOp));
+    }
+    return eval(operand_op::resolveStream(_context->env, _context->lhs_scope, lhs), rhs);
+  }
+  auto eval(const auto &lhs, const StreamRef &rhs) -> Stream {
+    if (!_context) {
+      return ranges::yield(std::unexpected(Error::kInvalidOp));
+    }
+    return eval(lhs, operand_op::resolveStream(_context->env, _context->rhs_scope, rhs));
+  }
+  auto eval(const StreamRef &lhs, const StreamRef &rhs) -> Stream {
+    if (!_context) {
+      return ranges::yield(std::unexpected(Error::kInvalidOp));
+    }
+    auto left = operand_op::resolveStream(_context->env, _context->lhs_scope, lhs);
+    if (_context->sharesStream(lhs, rhs)) {
+      // Both references can share one input cursor.
+      return std::move(left) |
+             ranges::views::for_each(
+                 [op = ValueTransform(_value_t)](const Result<Value> &item) mutable {
+                   return op.eval(item, item);
+                 });
+    }
+    return eval(left, operand_op::resolveStream(_context->env, _context->rhs_scope, rhs));
   }
   auto eval(const auto &...) -> Stream { return ranges::yield(std::unexpected(Error::kInvalidOp)); }
 
   ValueT _value_t;
+  const operand_op::BinaryContext *_context;
 };
 
 struct OperandOp {
-  OperandOp(Token op) : op{op} {}
+  OperandOp(Token op) : op(op | ranges::to<std::string>) {}
+
+  OperandOp(Token op, const Env &env, const Scope &lhs_scope, const Scope &rhs_scope)
+      : op(op | ranges::to<std::string>), context(operand_op::BinaryContext{env, lhs_scope, rhs_scope}) {}
 
   auto operator()(const auto &v) const -> Stream {
-    return ValueTransform([&](const auto &v) -> Stream {
+    return ValueTransform([op = op](const auto &v) -> Stream {
       if (op == "+") return ValueOp<std::identity>()(v);
       if (op == "-") return ValueOp<std::negate<>>()(v);
       if (op == "!") return ValueOp<std::logical_not<>, bool>()(v);
@@ -149,9 +196,10 @@ struct OperandOp {
       if (op == "%") return ValueOp<std::modulus<>>()(v...);
       if (op == "..") return ValueOp<Iota>()(v...);
       return ranges::yield(std::unexpected(Error::kInvalidOp));
-    })(v...);
+    }, context ? &*context : nullptr)(v...);
   }
 
  private:
-  Token op;
+  std::string op;
+  std::optional<operand_op::BinaryContext> context;
 };

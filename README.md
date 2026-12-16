@@ -54,6 +54,11 @@ Attempting to put a stream in another stream will result in a flattened stream. 
 
 A stream expression is evaluated to a stream, and a value expression is evaluated to a value in a stream. Many of the value types can be used with arithmetic operations.
 
+Binary value operators such as arithmetic and comparisons pair stream items
+in order. A value counts as a one-item stream. When one operand ends first,
+its items repeat from the beginning until the other operand ends. If either
+operand is empty, the result is empty.
+
 ```
 > 1 + 2 3 "foo" + "bar" 10 % 3
 3
@@ -100,27 +105,16 @@ Single-value records like these can also be assigned to.
 
 Use `+` to merge records. For untyped records, a field on the right replaces the
 same field on the left. Two typed records must have the same type and merge
-according to that type's schema. Mixing typed and untyped records produces an
-untyped record and requires the typed record's schema to be available.
+according to that type's schema. When one operand is typed, the untyped operand
+is converted using the same schema and the result keeps that type.
 
-Records may be strongly typed using a schema.
+A bare `@type_url` denotes a default instance of that type. Use `+` to
+populate it from a record. Each type reference applies to its own expression.
 
 ```
-> app.User { name: "Albert" } { name: "Bernard" }
+> @app.User + (--name=Albert --name=Bernard)
 app.User { name: "Albert" }
 app.User { name: "Bernard" }
-```
-
-A schema coerces subsequent operands to be instances of the defined type. Parentheses are useful to mark the start and end of records and groups of values.
-
-```
-> (app.User {} --name=Cedric (--name=David --age=35) app.Circle {} { radius: 10 }) {}
-app.User { name: "" }
-app.User { name: "Cedric" }
-app.User { name: "David", age: 35 }
-app.Circle { radius: 0 }
-app.Circle { radius: 10 }
-{}
 ```
 
 ## Transforming a Stream
