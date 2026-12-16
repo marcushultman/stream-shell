@@ -34,9 +34,9 @@ foo
 Streams can contain more complex values too, in the form of records. Records may be strongly typed using a schema, and are convertible to and from JSON.
 
 ```
-> { name: "Albert" } { name: "Bernard" }
-{ name: "Albert" }
-{ name: "Bernard" }
+> {"name": "Albert"} {"@type": "type.googleapis.com/app.User", "name": "Bernard"}
+{"name": "Albert"}
+{"@type": "type.googleapis.com/app.User", "name": "Bernard"}
 ```
 
 Attempting to put a stream in another stream will result in a flattened stream. This is a useful property in order to concatenate or combine streams.
@@ -53,11 +53,6 @@ Attempting to put a stream in another stream will result in a flattened stream. 
 ### Expressions
 
 A stream expression is evaluated to a stream, and a value expression is evaluated to a value in a stream. Many of the value types can be used with arithmetic operations.
-
-Binary value operators such as arithmetic and comparisons pair stream items
-in order. A value counts as a one-item stream. When one operand ends first,
-its items repeat from the beginning until the other operand ends. If either
-operand is empty, the result is empty.
 
 ```
 > 1 + 2 3 "foo" + "bar" 10 % 3
@@ -87,6 +82,31 @@ Parentheses can be used to isolate value expressions (can be seen as flattened s
 3
 ```
 
+Binary value operators pair items in order, cycling the shorter stream until
+the longer one ends.
+
+```
+> (1 2) + (10 20 30)
+11
+22
+31
+```
+
+A single value counts as a one-item stream.
+
+```
+> 3 * (1 2 3)
+3
+6
+9
+```
+
+An empty operand yields no items.
+
+```
+> () + (1 2)
+```
+
 Options and flags are shorthand for records.
 
 ```
@@ -103,18 +123,27 @@ Single-value records like these can also be assigned to.
 { bar: "foo" }
 ```
 
-Use `+` to merge records. For untyped records, a field on the right replaces the
-same field on the left. Two typed records must have the same type and merge
-according to that type's schema. When one operand is typed, the untyped operand
-is converted using the same schema and the result keeps that type.
+`+` merges records. For untyped records, the right-hand field wins on overlap.
 
-A bare `@type_url` denotes a default instance of that type. Use `+` to
-populate it from a record. Each type reference applies to its own expression.
+```
+> { name: "Albert", age: 30 } + { age: 31 }
+{ name: "Albert", age: 31 }
+```
+
+A bare type identifier yields a default record of that type.
+
+```
+> @app.User
+{"@type": "type.googleapis.com/app.User"}
+```
+
+When you merge it with a stream of records, the default record repeats. Each
+merge produces a typed record with the fields from its paired record.
 
 ```
 > @app.User + (--name=Albert --name=Bernard)
-app.User { name: "Albert" }
-app.User { name: "Bernard" }
+{"@type": "type.googleapis.com/app.User", "name": "Albert"}
+{"@type": "type.googleapis.com/app.User", "name": "Bernard"}
 ```
 
 ## Transforming a Stream

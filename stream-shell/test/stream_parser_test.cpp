@@ -280,6 +280,7 @@ BOOST_AUTO_TEST_CASE(add_struct_records) {
 
 BOOST_AUTO_TEST_CASE(arithmetic_pairs_stream_items) {
   BOOST_TEST(parse("(1 2) + (10 20)") == makeValues(11, 22), each);
+  BOOST_TEST(parse("(1 2) + (10 20 30)") == makeValues(11, 22, 31), each);
   BOOST_TEST(parse("(1 2) + (10 20 30 40 50)") == makeValues(11, 22, 31, 42, 51), each);
   BOOST_TEST(parse("(10 20 30 40 50) - (1 2)") == makeValues(9, 18, 29, 38, 49), each);
   BOOST_TEST(parse("3 * (1 2 3)") == makeValues(3, 6, 9), each);
